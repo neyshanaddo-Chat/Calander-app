@@ -145,6 +145,17 @@
     .cal-dots { display: flex; gap: 3px; margin-top: 4px; }
     .cal-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
     .cal-day.selected .cal-dots i { background: var(--color-bg); }
+    /* 100-day cycle */
+    .cal-day.in-cycle { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--color-accent) 45%, transparent); }
+    .cal-day.cycle-done::after { content: '✓'; position: absolute; top: 2px; right: 5px; font-size: 11px; font-weight: 800; color: var(--color-accent); }
+    .cal-day.selected.cycle-done::after { color: var(--color-bg); }
+    .cycle { padding: 12px 14px; margin-bottom: 14px; border: 2px solid var(--color-accent); border-radius: 12px; }
+    .cycle p { margin: 0 0 8px; }
+    .cycle-title { font-weight: 700; }
+    .cycle-bar { height: 8px; margin: 8px 0 10px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--color-accent) 15%, var(--color-bg)); }
+    .cycle-bar i { display: block; height: 100%; background: var(--color-accent); }
+    .day-cycle { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+    .day-cycle[hidden] { display: none; }
     .day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 20px 0 8px; }
     .day-head h3 { margin: 0; font-size: 17px; min-width: 0; }
     .day-head .btn { white-space: nowrap; }
@@ -210,6 +221,16 @@
             <button type="button" class="btn" id="incomingSkip">Dismiss</button>
           </div>
         </div>
+        <div class="cycle" id="cycle"></div>
+        <form class="form" id="cycleForm" hidden>
+          <label>Cycle name <input id="cTitle" required maxlength="80" autocomplete="off"></label>
+          <label>Day 1 <input id="cStart" type="date" required></label>
+          <div class="form-actions">
+            <button type="submit" class="btn solid">Save</button>
+            <button type="button" class="btn" id="cCancel">Cancel</button>
+            <button type="button" class="btn" id="cStop">Stop cycle</button>
+          </div>
+        </form>
         <div class="cal-bar">
           <button type="button" class="btn icon" id="prevMonth" aria-label="Previous month">‹</button>
           <h2 class="cal-month" id="monthLabel"></h2>
@@ -223,6 +244,7 @@
             <button type="button" class="btn solid" id="addBtn">+ Add</button>
           </div>
         </div>
+        <div class="day-cycle" id="dayCycle" hidden></div>
         <form class="form" id="eventForm" hidden>
           <label>Title <input id="fTitle" required maxlength="120" autocomplete="off"></label>
           <div class="form-row">
@@ -297,7 +319,7 @@
 
     <section class="screen" id="screen-about">
       <h2>About</h2>
-      <p>Calendar — your days in one place, with shifts, tasks, goals and project dates from your other apps.</p>
+      <p>Calendar — your days in one place, with shifts, tasks, goals, your 100-day cycle and project dates from your other apps.</p>
       <p class="muted" id="aboutVersion"></p>
     </section>
   </div>
@@ -440,7 +462,7 @@
   <script>
     // ---- Auto-update: when a new version is published, the app reloads itself quietly ----
     // APP_VERSION must match version.json — bump both on every change.
-    const APP_VERSION = '1';
+    const APP_VERSION = '2';
     document.getElementById('aboutVersion').textContent = 'Version ' + APP_VERSION;
     const VERSION_URL = 'version.json';
 
