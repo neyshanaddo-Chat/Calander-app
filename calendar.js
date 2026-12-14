@@ -29,6 +29,9 @@
   };
   let events = store.get('events', []);
   const save = () => store.set('events', events);
+  // 100-day cycle: { title, start: 'YYYY-MM-DD', days: { 'YYYY-MM-DD': true }, src }
+  let cycle = store.get('cycle', null);
+  const saveCycle = () => store.set('cycle', cycle);
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
   const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
@@ -39,7 +42,19 @@
   const iso = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const parseIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const today = () => iso(new Date());
+  const dayDiff = (a, b) => Math.round((parseIso(b) - parseIso(a)) / 864e5);
+  const addDays = (s, n) => { const d = parseIso(s); d.setDate(d.getDate() + n); return iso(d); };
   const longDay = (s) => parseIso(s).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+
+  // Day number (1-100) of a date inside the cycle, or 0 when outside it.
+  const cycleDay = (s) => { if (!cycle) return 0; const n = dayDiff(cycle.start, s) + 1; return n >= 1 && n <= 100 ? n : 0; };
+  function cycleStats() {
+    const t = today();
+    const done = Object.keys(cycle.days).filter((d) => cycle.days[d] && cycleDay(d)).length;
+    let streak = 0;
+    for (let d = cycle.days[t] ? t : addDays(t, -1); cycle.days[d] && cycleDay(d); d = addDays(d, -1)) streak++;
+    return { day: dayDiff(cycle.start, t) + 1, done, streak, todayDone: !!cycle.days[t], end: addDays(cycle.start, 99) };
+  }
 
   let selected = today();
   let view = parseIso(selected); view.setDate(1);
@@ -75,6 +90,12 @@
       if (d.getMonth() !== view.getMonth()) b.classList.add('other');
       if (key === t) b.classList.add('today');
       if (key === selected) b.classList.add('selected');
+      const cd = cycleDay(key);
+      if (cd) {
+        b.classList.add('in-cycle');
+        if (cycle.days[key]) b.classList.add('cycle-done');
+        b.setAttribute('aria-label', b.getAttribute('aria-label') + ', day ' + cd + ' of 100' + (cycle.days[key] ? ', done' : ''));
+      }
       if (counts[key]) {
         const dots = el('span', 'cal-dots');
         for (let n = 0; n < Math.min(counts[key], 3); n++) dots.append(el('i'));
@@ -112,7 +133,91 @@
     });
   }
 
-  function render() { renderMonth(); renderDay(); }
+  function renderDayCycle() {
+    const box = $('dayCycle');
+    box.replaceChildren();
+    const cd = cycleDay(selected);
+    box.hidden = !cd;
+    if (!cd) return;
+    box.append(el('span', null, 'Day ' + cd + ' of your 100-day cycle' + (cycle.days[selected] ? ' ✓' : '')));
+    if (selected <= today()) {
+      const b = el('button', 'btn', cycle.days[selected] ? 'Undo' : 'Mark done');
+      b.type = 'button';
+      b.addEventListener('click', () => toggleCycleDay(selected));
+      box.append(b);
+    }
+  }
+
+  function renderCycle() {
+    const box = $('cycle');
+    box.replaceChildren();
+    if (!cycle) {
+      box.append(el('p', 'small muted', 'Track a 100-day cycle: one step every day, marked on the calendar.'));
+      const start = el('button', 'btn', 'Start a 100-day cycle');
+      start.type = 'button';
+      start.addEventListener('click', openCycleForm);
+      box.append(start);
+      return;
+    }
+    const s = cycleStats();
+    box.append(el('div', 'cycle-title', cycle.title));
+    box.append(el('div', 'event-meta', s.day < 1 ? 'Starts ' + longDay(cycle.start) + '.'
+      : s.day > 100 ? 'Finished ' + longDay(s.end) + '. ' + s.done + ' of 100 days done.'
+      : 'Day ' + s.day + ' of 100 · ' + s.done + ' done · ' + s.streak + '-day streak · ends ' + longDay(s.end)));
+    const bar = el('div', 'cycle-bar');
+    const fill = el('i');
+    fill.style.width = s.done + '%';
+    bar.append(fill);
+    box.append(bar);
+    const acts = el('div', 'form-actions');
+    if (s.day >= 1 && s.day <= 100) {
+      const mark = el('button', s.todayDone ? 'btn' : 'btn solid', s.todayDone ? 'Today done ✓' : 'Mark today done');
+      mark.type = 'button';
+      mark.addEventListener('click', () => toggleCycleDay(today()));
+      acts.append(mark);
+    }
+    const change = el('button', 'btn', 'Change');
+    change.type = 'button';
+    change.addEventListener('click', openCycleForm);
+    acts.append(change);
+    box.append(acts);
+    if (cycle.src === 'my-life') box.append(el('p', 'small muted', 'From My Life. Days you tick here stay on this calendar, so tick them in My Life too.'));
+  }
+
+  function toggleCycleDay(d) {
+    if (!cycleDay(d) || d > today()) return;
+    if (cycle.days[d]) delete cycle.days[d]; else cycle.days[d] = true;
+    saveCycle();
+    window.health?.report('cycle-day', { done: !!cycle.days[d] });
+    render();
+  }
+
+  const cycleForm = $('cycleForm');
+  function openCycleForm() {
+    $('cTitle').value = cycle ? cycle.title : '100-Day AI Skills Project';
+    $('cStart').value = cycle ? cycle.start : today();
+    $('cStop').hidden = !cycle;
+    cycleForm.hidden = false;
+    $('cTitle').focus();
+  }
+  $('cCancel').addEventListener('click', () => { cycleForm.hidden = true; });
+  $('cStop').addEventListener('click', () => {
+    cycle = null; saveCycle(); cycleForm.hidden = true;
+    window.health?.report('cycle-stopped');
+    render();
+  });
+  cycleForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const title = $('cTitle').value.trim(), start = $('cStart').value;
+    if (!title || !isDate(start)) return;
+    const keep = cycle && cycle.start === start ? cycle.days : {};
+    cycle = { title: clip(title, 80), start, days: keep, src: cycle && cycle.start === start ? cycle.src : 'calendar' };
+    saveCycle(); cycleForm.hidden = true;
+    window.health?.report('cycle-started');
+    render();
+  });
+
+  function render() { renderCycle(); renderMonth(); renderDay(); renderDayCycle(); }
 
   function select(day) {
     selected = day;
@@ -187,7 +292,7 @@
     const live = (r) => r && !r.deleted_at;
     (d.tasks || []).filter((t) => live(t) && !t.done && isDate(t.due)).forEach((t) =>
       out.push({ id: newId(), title: clip('☐ ' + t.title, 120), date: t.due, time: '', end: '', notes: clip(t.notes, 1000), src: 'my-life' }));
-    (d.goals || []).filter((g) => live(g) && g.status !== 'achieved' && isDate(g.target_date)).forEach((g) =>
+    (d.goals || []).filter((g) => live(g) && g.status !== 'achieved' && g.kind !== 'hundred_day' && isDate(g.target_date)).forEach((g) =>
       out.push({ id: newId(), title: clip('★ Goal: ' + g.title, 120), date: g.target_date, time: '', end: '', notes: clip(g.why, 1000), src: 'my-life' }));
     (d.events || []).filter((e) => live(e) && e.starts_at).forEach((e) => {
       const s = new Date(e.starts_at); if (isNaN(s)) return;
@@ -196,6 +301,14 @@
       out.push({ id: newId(), title: clip(e.title, 120), date: e.all_day ? String(e.starts_at).slice(0, 10) : iso(s),
         time: e.all_day ? '' : hm(s), end: !e.all_day && en && !isNaN(en) ? hm(en) : '', notes: clip(e.location, 1000), src: 'my-life' });
     });
+    // The 100-day project becomes the calendar's 100-day cycle (ticked days are merged).
+    const hd = (d.goals || []).find((g) => live(g) && g.kind === 'hundred_day' && isDate(g.start_date));
+    if (hd) {
+      const days = Object.assign({}, cycle && cycle.start === hd.start_date ? cycle.days : {});
+      Object.keys(hd.days || {}).forEach((k) => { if (isDate(k) && hd.days[k] && hd.days[k].done) days[k] = true; });
+      cycle = { title: clip(hd.title || '100-day cycle', 80), start: hd.start_date, days, src: 'my-life' };
+      saveCycle();
+    }
     return out;
   }
 
@@ -256,6 +369,13 @@
       if (e.src && e.src !== 'calendar') out.push('CATEGORIES:' + esc(SRC_NAMES[e.src] || e.src));
       out.push('END:VEVENT');
     });
+    if (cycle) {
+      [[cycle.start, 'Day 1'], [addDays(cycle.start, 99), 'Day 100']].forEach(([d, label]) => {
+        out.push('BEGIN:VEVENT', 'UID:cycle-' + d + '@calendar.ai-tos.tech', 'DTSTAMP:' + stamp,
+          'DTSTART;VALUE=DATE:' + ymd(d), 'DTEND;VALUE=DATE:' + ymd(addDays(d, 1)),
+          'SUMMARY:' + esc(cycle.title + ': ' + label), 'END:VEVENT');
+      });
+    }
     out.push('END:VCALENDAR');
     return out.join('\r\n') + '\r\n';
   }
@@ -366,7 +486,7 @@
   }
 
   // Keep in step when another tab changes the calendar.
-  window.addEventListener('storage', (e) => { if (e.key === 'events') { events = store.get('events', []); render(); renderApps(); } });
+  window.addEventListener('storage', (e) => { if (e.key === 'events' || e.key === 'cycle') { events = store.get('events', []); cycle = store.get('cycle', null); render(); renderApps(); } });
 
   renderLinks();
   renderApps();
