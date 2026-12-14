@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Calendar</title>
+  <meta name="theme-color" content="#ffffff" id="themeColor">
+  <script>
+    // Apply saved light/dark choice before the page draws (no flash).
+    try { if (localStorage.getItem('theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (_) {}
+  </script>
+  <!-- Security: only this site and the n8n reports server may be contacted. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://n8n.ai-tos.tech; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <!-- Health reports load first so they catch errors from everything after. -->
+  <script src="health.js"></script>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Calendar">
+  <style>
+    /* The 3 app colours — change these to restyle everything */
+    :root {
+      --color-bg: #ffffff;      /* 1. background */
+      --color-text: #111111;    /* 2. text */
+      --color-accent: #2563eb;  /* 3. accent (highlights, buttons, lines) */
+    }
+    /* Dark mode: same 3 colours, swapped */
+    :root[data-theme="dark"] {
+      --color-bg: #111111;
+      --color-text: #ffffff;
+      --color-accent: #3b82f6;
+    }
+    html, body { margin: 0; height: 100%; background: var(--color-bg); }
+    body { font-family: system-ui, -apple-system, sans-serif; color: var(--color-text); }
+    #app { min-height: 100%; }
+    .header {
+      position: sticky; top: 0; z-index: 10;
+      background: var(--color-bg);
+      border-bottom: 3px solid var(--color-accent);
+      padding: calc(env(safe-area-inset-top) + 14px) 20px 14px;
+    }
+    .header { display: flex; align-items: center; }
+    .title { margin: 0; flex: 1; font-size: 22px; font-weight: 700; text-align: center; }
+    .header-spacer { width: 44px; }
+
+    /* Menu button */
+    .menu-btn {
+      width: 44px; height: 44px; padding: 0; border: 0; background: none;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+      cursor: pointer; -webkit-appearance: none; appearance: none;
+    }
+    .menu-btn span { display: block; width: 26px; height: 3px; background: var(--color-text); border-radius: 2px; }
+
+    /* Sidebar */
+    .sidebar {
+      position: fixed; top: 0; left: 0; bottom: 0; z-index: 30;
+      width: min(280px, 80vw);
+      background: var(--color-bg);
+      border-right: 3px solid var(--color-accent);
+      padding: calc(env(safe-area-inset-top) + 14px) 16px 16px;
+      box-sizing: border-box;
+      overflow-y: auto;
+      transform: translateX(-100%);
+      transition: transform 0.25s ease;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .sidebar-title { margin: 0; font-size: 18px; font-weight: 700; }
+    .close-btn {
+      width: 44px; height: 44px; border: 0; background: none; cursor: pointer;
+      font-size: 28px; line-height: 1; color: var(--color-text);
+    }
+    .backdrop {
+      position: fixed; inset: 0; z-index: 20;
+      background: rgba(0, 0, 0, 0.35);
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+    }
+    .backdrop.open { opacity: 1; pointer-events: auto; }
+
+    /* Menu links */
+    .nav-link {
+      display: block; padding: 14px 12px; margin-bottom: 4px;
+      border-radius: 10px; color: var(--color-text); text-decoration: none;
+      font-size: 17px; font-weight: 500;
+    }
+    .nav-link.active { background: var(--color-accent); color: var(--color-bg); }
+    .nav-divider { height: 1px; margin: 12px 0; background: var(--color-text); opacity: 0.12; }
+    .nav-label { margin: 0 12px 4px; font-size: 13px; font-weight: 600; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.04em; }
+    .nav-ext { padding: 10px 12px; font-size: 16px; }
+    .nav-ext::after { content: ' ↗'; opacity: 0.5; }
+
+    /* Screens */
+    .screen { display: none; padding: 20px; }
+    .screen.active { display: block; }
+    .screen h2 { margin: 0 0 12px; font-size: 20px; }
+    .muted { opacity: 0.6; }
+
+    /* Settings rows */
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+    .setting-label { font-size: 17px; font-weight: 500; }
+    .segmented { display: inline-flex; border: 2px solid var(--color-accent); border-radius: 10px; overflow: hidden; }
+    .segmented button {
+      border: 0; padding: 8px 16px; font: inherit; font-size: 15px; cursor: pointer;
+      background: var(--color-bg); color: var(--color-text);
+    }
+    .segmented button.active { background: var(--color-accent); color: #fff; }
+    .sub-heading { margin: 20px 0 6px; font-size: 17px; color: var(--color-accent); }
+    .sub-sub-heading { margin: 10px 0 4px; font-size: 15px; font-weight: 600; }
+
+    /* Beta page buttons */
+    .big-btn {
+      display: block; width: 100%; max-width: 340px; margin: 16px 0 10px; padding: 16px;
+      border: 0; border-radius: 12px; font: inherit; font-size: 18px; font-weight: 700;
+      background: var(--color-accent); color: var(--color-bg); cursor: pointer;
+    }
+    .big-btn:disabled { opacity: 0.6; cursor: default; }
+    .big-btn.secondary { background: none; color: var(--color-accent); border: 2px solid var(--color-accent); font-size: 16px; padding: 12px; }
+    .small { font-size: 14px; }
+
+    /* ---- Calendar ---- */
+    .btn {
+      border: 2px solid var(--color-accent); border-radius: 10px; padding: 8px 14px;
+      font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+      background: var(--color-bg); color: var(--color-accent); text-decoration: none; display: inline-block;
+    }
+    .btn.solid { background: var(--color-accent); color: var(--color-bg); }
+    .btn.icon { width: 44px; height: 40px; padding: 0; font-size: 20px; }
+    .cal-wrap { max-width: 720px; margin: 0 auto; }
+    .cal-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .cal-month { flex: 1; margin: 0; font-size: 20px; text-align: center; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .cal-dow { text-align: center; font-size: 12px; font-weight: 600; opacity: 0.6; padding: 4px 0; }
+    .cal-day {
+      position: relative; aspect-ratio: 1 / 1; min-height: 40px; border: 0; border-radius: 10px;
+      background: none; color: var(--color-text); font: inherit; font-size: 15px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 6px;
+    }
+    .cal-day.other { opacity: 0.35; }
+    .cal-day.today { font-weight: 800; color: var(--color-accent); }
+    .cal-day.selected { background: var(--color-accent); color: var(--color-bg); }
+    .cal-dots { display: flex; gap: 3px; margin-top: 4px; }
+    .cal-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
+    .cal-day.selected .cal-dots i { background: var(--color-bg); }
+    .day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 20px 0 8px; }
+    .day-head h3 { margin: 0; font-size: 17px; min-width: 0; }
+    .day-head .btn { white-space: nowrap; }
+    .event-list { list-style: none; margin: 0; padding: 0; }
+    .event {
+      display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; margin-bottom: 6px;
+      border-left: 4px solid var(--color-accent); border-radius: 8px;
+      background: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg));
+    }
+    .event-main { flex: 1; min-width: 0; }
+    .event-title { font-weight: 600; overflow-wrap: anywhere; }
+    .event-meta { font-size: 13px; opacity: 0.7; margin-top: 2px; }
+    .event-notes { font-size: 14px; opacity: 0.8; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .tag {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; margin-left: 6px;
+      border: 1px solid var(--color-accent); border-radius: 6px; color: var(--color-accent); vertical-align: middle;
+    }
+    .event-del { border: 0; background: none; color: var(--color-text); opacity: 0.5; font-size: 20px; cursor: pointer; width: 32px; height: 32px; }
+    .form { display: grid; gap: 10px; padding: 14px; margin: 8px 0 16px; border: 2px solid var(--color-accent); border-radius: 12px; }
+    .form[hidden] { display: none; }
+    .form label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+    .form input, .form textarea, .addr input {
+      font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--color-text) 25%, var(--color-bg));
+      background: var(--color-bg); color: var(--color-text); box-sizing: border-box; width: 100%;
+    }
+    .form-row { display: flex; gap: 10px; }
+    .form-row > * { flex: 1; }
+    .form-actions { display: flex; gap: 8px; }
+    .banner { padding: 12px 14px; margin-bottom: 12px; border: 2px solid var(--color-accent); border-radius: 12px; }
+    .banner[hidden] { display: none; }
+    .banner p { margin: 0 0 8px; overflow-wrap: anywhere; }
+
+    /* ---- Connected apps ---- */
+    .app-card { padding: 14px; margin-bottom: 12px; border: 1px solid color-mix(in srgb, var(--color-text) 15%, var(--color-bg)); border-radius: 12px; }
+    .app-card h3 { margin: 0 0 4px; font-size: 17px; }
+    .app-card p { margin: 4px 0 10px; font-size: 14px; }
+    .app-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .addr { display: flex; gap: 8px; margin-top: 10px; }
+    .addr input { flex: 1; font-size: 14px; }
+    .status { font-size: 13px; margin-top: 8px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  </style>
+</head>
+<body>
+  <!-- Starter template. App content goes inside #app. -->
+  <div id="app">
+    <header class="header">
+      <button class="menu-btn" id="menuBtn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+      <h1 class="title">Calendar</h1>
+      <div class="header-spacer"></div>
+    </header>
+
+    <!-- Home (main screen): the calendar -->
+    <main class="screen" id="screen-home">
+      <div class="cal-wrap">
+        <div class="banner" id="incoming" hidden aria-live="polite">
+          <p id="incomingText"></p>
+          <div class="form-actions">
+            <button type="button" class="btn solid" id="incomingAdd">Add to calendar</button>
+            <button type="button" class="btn" id="incomingSkip">Dismiss</button>
+          </div>
+        </div>
+        <div class="cal-bar">
+          <button type="button" class="btn icon" id="prevMonth" aria-label="Previous month">‹</button>
+          <h2 class="cal-month" id="monthLabel"></h2>
+          <button type="button" class="btn icon" id="nextMonth" aria-label="Next month">›</button>
+        </div>
+        <div class="cal-grid" id="calGrid" role="grid"></div>
+        <div class="day-head">
+          <h3 id="dayLabel"></h3>
+          <div class="form-actions">
+            <button type="button" class="btn" id="todayBtn">Today</button>
+            <button type="button" class="btn solid" id="addBtn">+ Add</button>
+          </div>
+        </div>
+        <form class="form" id="eventForm" hidden>
+          <label>Title <input id="fTitle" required maxlength="120" autocomplete="off"></label>
+          <div class="form-row">
+            <label>Date <input id="fDate" type="date" required></label>
+            <label>Start <input id="fTime" type="time"></label>
+            <label>End <input id="fEnd" type="time"></label>
+          </div>
+          <label>Notes <textarea id="fNotes" rows="2" maxlength="1000"></textarea></label>
+          <div class="form-actions">
+            <button type="submit" class="btn solid">Save</button>
+            <button type="button" class="btn" id="fCancel">Cancel</button>
+          </div>
+        </form>
+        <ul class="event-list" id="eventList"></ul>
+        <p class="muted" id="noEvents" hidden>Nothing on this day.</p>
+      </div>
+    </main>
+
+    <section class="screen" id="screen-apps">
+      <h2>Connected apps</h2>
+      <p class="muted small">Your other apps keep their data on your own device, so you bring it in here with their export file. Imported items show on the calendar with the app's name. Importing again replaces the old copy.</p>
+      <div id="appCards"></div>
+      <h3 class="sub-heading">Share this calendar</h3>
+      <p class="small">Download everything as a calendar file (.ics) to open in Google Calendar, Apple Calendar or Outlook.</p>
+      <button type="button" class="btn" id="exportIcs">Download .ics</button>
+      <p class="status muted" id="exportStatus" aria-live="polite"></p>
+    </section>
+
+    <section class="screen" id="screen-settings">
+      <h2>Settings</h2>
+      <div class="setting-row">
+        <span class="setting-label">Appearance</span>
+        <div class="segmented" role="group" aria-label="Appearance">
+          <button type="button" data-theme-choice="light">Light</button>
+          <button type="button" data-theme-choice="dark">Dark</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Health reports</span>
+        <div class="segmented" role="group" aria-label="Health reports">
+          <button type="button" data-health-choice="on">On</button>
+          <button type="button" data-health-choice="off">Off</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-gallery">
+      <h2>Gallery</h2>
+      <p class="muted">No photos yet.</p>
+    </section>
+
+    <section class="screen" id="screen-values">
+      <h2>Our Values</h2>
+      <p class="muted">Values coming soon.</p>
+    </section>
+
+    <section class="screen" id="screen-contact">
+      <h2>Contact Us</h2>
+      <h3 class="sub-heading">Where to find us</h3>
+      <h4 class="sub-sub-heading">Location</h4>
+      <p class="muted">Address coming soon.</p>
+    </section>
+
+    <section class="screen" id="screen-beta">
+      <h2>Beta</h2>
+      <p>Get the newest version before everyone else. It updates itself.</p>
+      <button type="button" class="big-btn" id="betaBtn">Download Beta</button>
+      <p class="muted" id="betaHelp" aria-live="polite"></p>
+      <button type="button" class="big-btn secondary" id="betaShare">Send beta link</button>
+      <p class="muted small">This beta sends anonymous health reports (app opens, errors, device type, version) so bugs can be fixed. No names or anything you type. You can turn it off in Settings.</p>
+    </section>
+
+    <section class="screen" id="screen-about">
+      <h2>About</h2>
+      <p>Calendar — your days in one place, with shifts, tasks, goals and project dates from your other apps.</p>
+      <p class="muted" id="aboutVersion"></p>
+    </section>
+  </div>
+
+  <div class="backdrop" id="backdrop"></div>
+  <nav class="sidebar" id="sidebar" aria-label="Menu" aria-hidden="true">
+    <div class="sidebar-top">
+      <h2 class="sidebar-title">Menu</h2>
+      <button class="close-btn" id="closeBtn" aria-label="Close menu">&times;</button>
+    </div>
+    <a class="nav-link" href="#home" data-screen="home">Home</a>
+    <a class="nav-link" href="#apps" data-screen="apps">Connected apps</a>
+    <a class="nav-link" href="#gallery" data-screen="gallery">Gallery</a>
+    <a class="nav-link" href="#values" data-screen="values">Our Values</a>
+    <a class="nav-link" href="#contact" data-screen="contact">Contact Us</a>
+    <a class="nav-link" href="#beta" data-screen="beta">Download Beta</a>
+
+    <div class="nav-divider"></div>
+    <p class="nav-label">Your apps</p>
+    <div id="appLinks"></div>
+
+    <div class="nav-divider"></div>
+    <a class="nav-link" href="#settings" data-screen="settings">Settings</a>
+    <a class="nav-link" href="#about" data-screen="about">About</a>
+  </nav>
+
+  <script>
+    // ---- Sidebar open / close ----
+    const sidebar = document.getElementById('sidebar');
+    const backdrop = document.getElementById('backdrop');
+    const menuBtn = document.getElementById('menuBtn');
+    function setMenu(open) {
+      sidebar.classList.toggle('open', open);
+      backdrop.classList.toggle('open', open);
+      menuBtn.setAttribute('aria-expanded', open);
+      sidebar.setAttribute('aria-hidden', !open);
+    }
+    menuBtn.addEventListener('click', () => setMenu(true));
+    document.getElementById('closeBtn').addEventListener('click', () => setMenu(false));
+    backdrop.addEventListener('click', () => setMenu(false));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
+    sidebar.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
+
+    // ---- Screens (must match the screen-<name> ids and menu links) ----
+    const SCREENS = ['home', 'apps', 'gallery', 'values', 'contact', 'beta', 'settings', 'about'];
+    function showScreen() {
+      let name = location.hash.slice(1);
+      // Other apps can send an event here with  #add?title=...&date=YYYY-MM-DD&time=HH:MM&from=roster
+      if (name.startsWith('add?')) {
+        window.cal?.receive(new URLSearchParams(name.slice(4)));
+        history.replaceState(null, '', location.pathname + location.search + '#home');
+        name = 'home';
+      }
+      if (!SCREENS.includes(name)) name = 'home';
+      SCREENS.forEach((s) => document.getElementById('screen-' + s).classList.toggle('active', s === name));
+      document.querySelectorAll('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.screen === name));
+      setMenu(false);
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener('hashchange', showScreen);
+    document.querySelectorAll('.nav-link').forEach((a) => a.addEventListener('click', () => setMenu(false)));
+
+    // ---- Light / dark mode ----
+    function applyTheme(theme) {
+      if (theme === 'dark') document.documentElement.dataset.theme = 'dark';
+      else delete document.documentElement.dataset.theme;
+      document.getElementById('themeColor').setAttribute('content', theme === 'dark' ? '#111111' : '#ffffff');
+      document.querySelectorAll('[data-theme-choice]').forEach((b) =>
+        b.classList.toggle('active', b.dataset.themeChoice === theme));
+      try { localStorage.setItem('theme', theme); } catch (_) {}
+    }
+    document.querySelectorAll('[data-theme-choice]').forEach((b) =>
+      b.addEventListener('click', () => applyTheme(b.dataset.themeChoice)));
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+
+    // ---- Health reports on / off (Settings) ----
+    function applyHealth(choice) {
+      document.querySelectorAll('[data-health-choice]').forEach((b) =>
+        b.classList.toggle('active', b.dataset.healthChoice === choice));
+      window.health?.setEnabled(choice === 'on');
+    }
+    document.querySelectorAll('[data-health-choice]').forEach((b) =>
+      b.addEventListener('click', () => applyHealth(b.dataset.healthChoice)));
+    applyHealth(window.health && !window.health.isOn() ? 'off' : 'on');
+
+    // ---- Download Beta (one-press install where the browser allows it) ----
+    const betaBtn = document.getElementById('betaBtn');
+    const betaHelp = document.getElementById('betaHelp');
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    let installPrompt = null;
+
+    function showInstalled(msg) {
+      betaBtn.textContent = 'Installed ✓';
+      betaBtn.disabled = true;
+      betaHelp.textContent = msg;
+    }
+    if (isInstalled()) showInstalled("You're on the beta. It updates itself.");
+
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+    window.addEventListener('appinstalled', () => {
+      installPrompt = null;
+      showInstalled('Open it from your home screen or app list.');
+    });
+
+    betaBtn.addEventListener('click', async () => {
+      if (installPrompt) {
+        installPrompt.prompt();
+        const { outcome } = await installPrompt.userChoice;
+        installPrompt = null;
+        window.health?.report('beta-download', { outcome });
+        if (outcome !== 'accepted') betaHelp.textContent = 'No problem. Tap Download Beta again any time.';
+        return;
+      }
+      window.health?.report('beta-download', { outcome: isIOS ? 'ios-steps' : 'manual-steps' });
+      betaHelp.textContent = isIOS
+        ? 'On iPhone/iPad (in Safari): tap the Share button, then "Add to Home Screen". Apple doesn\'t allow one-tap installs.'
+        : 'Open your browser menu (⋮ or ⋯) and choose "Install app" or "Add to Home screen".';
+    });
+
+    // ---- Send beta link (share sheet, or copy) ----
+    document.getElementById('betaShare').addEventListener('click', async () => {
+      const url = location.origin + location.pathname + '#beta';
+      try {
+        if (navigator.share) { await navigator.share({ title: document.title + ' beta', url }); return; }
+        await navigator.clipboard.writeText(url);
+        betaHelp.textContent = 'Link copied. Paste it to your testers.';
+      } catch (err) {
+        if (err && err.name === 'AbortError') return; // user closed the share sheet
+        betaHelp.textContent = 'Beta link: ' + url;
+      }
+    });
+  </script>
+
+  <!-- Calendar + connected apps -->
+  <script src="calendar.js"></script>
+  <script>showScreen();</script>
+
+  <script>
+    // ---- Auto-update: when a new version is published, the app reloads itself quietly ----
+    // APP_VERSION must match version.json — bump both on every change.
+    const APP_VERSION = '1';
+    document.getElementById('aboutVersion').textContent = 'Version ' + APP_VERSION;
+    const VERSION_URL = 'version.json';
+
+    async function checkForUpdate() {
+      try {
+        const res = await fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const { version } = await res.json();
+        if (version === APP_VERSION) return;
+        // Only try once per new version, so a slow server can't cause a reload loop.
+        const key = 'reloaded-for-' + version;
+        if (sessionStorage.getItem(key)) return;
+        sessionStorage.setItem(key, '1');
+        const reg = await navigator.serviceWorker?.getRegistration();
+        if (reg) await reg.update();
+        location.reload();
+      } catch (_) { /* offline: keep running the downloaded copy */ }
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js');
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!reloaded) { reloaded = true; location.reload(); }
+      });
+    }
+
+    checkForUpdate();
+    setInterval(() => { if (!document.hidden) checkForUpdate(); }, 5000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+    window.addEventListener('focus', checkForUpdate);
+  </script>
+</body>
+</html>
