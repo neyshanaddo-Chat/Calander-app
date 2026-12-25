@@ -1,6 +1,6 @@
 // Service worker: keeps a downloaded copy for offline use,
 // but always prefers the newest version when online.
-const CACHE = 'calendar-v2'; // bump if cached files change shape
+const CACHE = 'calendar-v3'; // bump if cached files change shape
 const FILES = [
   './',
   'index.html',
@@ -9,6 +9,10 @@ const FILES = [
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
   'health.js',
+  'style.css',
+  'fonts/manrope.woff2',
+  'fonts/fredoka.woff2',
+  'apps.js',
   'paydays.js',
   'calendar.js',
   'download.js'

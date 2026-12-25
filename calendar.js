@@ -2,25 +2,16 @@
 // Everything is stored on this device (localStorage). Nothing is sent anywhere.
 // Show anything that came from a file, a link or the user with textContent only.
 (() => {
-  const BASE = 'https://neyshanaddo-chat.github.io/';
-  // The other apps. `src` tags the events each one brings in.
-  const APPS = [
-    { id: 'my-life', name: 'My Life', url: BASE + 'My-Life/', kind: 'mylife',
-      what: 'Tasks with a due date, goal target dates and events from My Life (it also holds your to-do list).',
-      how: 'In My Life: Settings → Download backup. Then press Import here and pick that file.' },
-    { id: 'roster', name: 'Rostering app', url: BASE + 'Rostering-app/', kind: 'ics',
-      what: 'Where you add your shifts. They show here by themselves on this device.',
-      how: 'If your work gives you a roster calendar file (.ics), press Import here.' },
-    { id: 'projects', name: 'Project manager', url: BASE + 'Project-manager/', kind: 'ics',
-      what: 'Project deadlines and milestones.',
-      how: 'Import a project calendar file (.ics). The Project manager can link deadlines here with the Add-to-calendar link below.' },
-    { id: 'clock', name: 'Clock', url: BASE + 'clock-app/', kind: null,
-      what: 'Alarms, timers, stopwatch and world clocks. Open it from here.' },
-    { id: 'switchboard', name: 'Switch board', url: '', kind: null,
-      what: 'Your AI-TOS job switches. It only opens on your private Tailscale network, so add its address below.' },
-  ];
+  // The other apps (apps.js). An app's id tags the items it brings in.
+  const APPS = window.MyApps.LIST.filter((a) => a.id !== 'calendar');
   const SRC_NAMES = { calendar: 'Calendar' };
   APPS.forEach((a) => { SRC_NAMES[a.id] = a.name; });
+  // Apps whose dates come in as a file.
+  const IMPORTS = {
+    'my-life': 'In My Life: Settings, then Download backup. Then press Import and pick that file.',
+    roster: 'If your work gives you a roster calendar file (.ics), press Import and pick it.',
+    projects: 'If you have a project calendar file (.ics), press Import and pick it.',
+  };
 
   // ---- Storage ----
   const store = {
@@ -194,17 +185,19 @@
   }
 
   // Shifts are added in the Rostering app. It saves them into this app's "events" list, so they show here straight away.
-  const addShiftUrl = (date) => urlFor(APPS.find((a) => a.id === 'roster')).split('#')[0] + '#add?date=' + date;
+  const addShiftUrl = (date) => window.MyApps.url(window.MyApps.byId('roster')).split('#')[0] + '#add?date=' + date;
 
   // Holidays are information only here. Asking for a shift or taking one off is in the Rostering app.
   function renderPay() {
     const t = today(), list = $('holidayList');
-    list.replaceChildren(...Pay.next(t, 4).map((h) => {
-      const li = el('li'), n = dayDiff(t, h.date);
-      li.append(el('span', null, h.name), el('span', null, n === 0 ? 'Today' : n === 1 ? 'Tomorrow'
+    list.replaceChildren(...Pay.next(t, 14).map((h) => {
+      const li = el('li', 'item hol'), n = dayDiff(t, h.date);
+      li.append(el('b', null, h.name), el('span', null, n === 0 ? 'Today' : n === 1 ? 'Tomorrow'
         : parseIso(h.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: h.date.slice(0, 4) === t.slice(0, 4) ? undefined : 'numeric' })));
       return li;
     }));
+    const st = Pay.state();
+    $('holidayNote').textContent = st ? 'Public holidays for ' + Pay.STATES[st] + '. Change your state in Settings.' : 'Choose your state in Settings to see all of them.';
     const d = Pay.on(selected);
     $('dayHoliday').hidden = !d;
     $('dayHoliday').textContent = d ? '$ ' + d.name + ', holiday pay day. ' + d.note : '';
@@ -226,10 +219,24 @@
   }
 
   function renderCycle() {
-    const box = $('cycle');
+    cycleCard($('cycle'), false);
+    cycleCard($('cycleFull'), true);
+    $('hundredCard').hidden = !cycle;
+    if (!cycle) return;
+    const t = today();
+    $('hundred').replaceChildren(...Array.from({ length: 100 }, (_, i) => {
+      const d = addDays(cycle.start, i), done = !!cycle.days[d];
+      const li = el('li', (done ? 'done' : '') + (d === t ? ' now' : ''), String(i + 1));
+      if (done || d === t) li.setAttribute('aria-label', 'Day ' + (i + 1) + (d === t ? ', today' : '') + (done ? ', done' : ''));
+      return li;
+    }));
+  }
+
+  // full: the 100 days page, with the streak and Change.
+  function cycleCard(box, full) {
     box.replaceChildren();
     if (!cycle) {
-      box.append(el('p', 'small muted', 'Track a 100-day cycle: one step every day, marked on the calendar.'));
+      box.append(el('h2', null, '100 days'), el('p', 'muted', 'One step every day, marked on the calendar.'));
       const start = el('button', 'btn', 'Start a 100-day cycle');
       start.type = 'button';
       start.addEventListener('click', openCycleForm);
@@ -242,9 +249,9 @@
     ring.setAttribute('role', 'img');
     ring.setAttribute('aria-label', s.done + '% of the 100 days done');
     ring.append(el('b', null, s.done + '%'));
-    text.append(el('div', 'cycle-title', cycle.title), el('div', 'event-meta', s.day < 1 ? 'Starts ' + longDay(cycle.start) + '.'
-      : s.day > 100 ? 'Finished ' + longDay(s.end) + '. ' + s.done + ' of 100 days done.'
-      : 'Day ' + s.day + ' of 100 · ' + s.done + ' done · ' + s.streak + '-day streak · ends ' + longDay(s.end)));
+    text.append(el('div', 'cycle-title', cycle.title), el('div', 'muted', s.day < 1 ? 'Starts ' + longDay(cycle.start)
+      : s.day > 100 ? 'Finished ' + longDay(s.end) : 'Day ' + s.day + ' of 100'));
+    if (full && s.day >= 1) text.append(el('div', 'muted', s.done + ' done, ' + s.streak + '-day streak' + (s.day <= 100 ? ', ends ' + longDay(s.end) : '')));
     const head = el('div', 'cycle-head');
     head.append(ring, text);
     box.append(head);
@@ -255,12 +262,14 @@
       mark.addEventListener('click', () => toggleCycleDay(today()));
       acts.append(mark);
     }
-    const change = el('button', 'btn', 'Change');
-    change.type = 'button';
-    change.addEventListener('click', openCycleForm);
-    acts.append(change);
-    box.append(acts);
-    if (cycle.src === 'my-life') box.append(el('p', 'small muted', 'From My Life. Days you tick here stay on this calendar, so tick them in My Life too.'));
+    if (full) {
+      const change = el('button', 'btn', 'Change');
+      change.type = 'button';
+      change.addEventListener('click', openCycleForm);
+      acts.append(change);
+    }
+    if (acts.childNodes.length) box.append(acts);
+    if (full && cycle.src === 'my-life') box.append(el('p', 'small muted', 'From My Life. Days you tick here stay on this calendar, so tick them in My Life too.'));
   }
 
   function toggleCycleDay(d) {
@@ -521,110 +530,61 @@
     window.health?.report('export-ics', { count: total });
   });
 
-  // ---- App addresses (can be changed per device; only https:// links are accepted) ----
-  const addrs = store.get('app-addresses', {});
-  const urlFor = (a) => addrs[a.id] || a.url;
-  const safeUrl = (s) => { try { const u = new URL(s); return u.protocol === 'https:' ? u.href : ''; } catch (_) { return ''; } };
-
-  function renderLinks() {
-    const box = $('appLinks');
-    box.replaceChildren();
-    APPS.forEach((a) => {
-      const url = urlFor(a);
-      const link = el('a', 'nav-link nav-ext', a.name);
-      if (url) { link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer'; }
-      else { link.href = '#apps'; }
-      box.append(link);
-    });
-  }
-
-  // Address of an app (needed for the Switch board, optional for the others). Shown here and in Settings.
-  function addrForm(a, status) {
-    const form = el('form', 'addr');
-    const inp = el('input');
-    inp.type = 'url'; inp.placeholder = 'https://…'; inp.value = addrs[a.id] || a.url;
-    inp.setAttribute('aria-label', a.name + ' address');
-    const saveBtn = el('button', 'btn', 'Save');
-    saveBtn.type = 'submit';
-    form.append(inp, saveBtn);
-    form.addEventListener('submit', (ev) => {
-      ev.preventDefault();
-      const v = inp.value.trim();
-      if (v && !safeUrl(v)) { status.textContent = 'Use a full https:// address.'; return; }
-      if (!v || v === a.url) delete addrs[a.id]; else addrs[a.id] = safeUrl(v);
-      store.set('app-addresses', addrs);
-      renderLinks(); renderApps();
-    });
-    return form;
-  }
-
+  // ---- Settings: your apps ----
   function renderApps() {
-    $('addrSettings').replaceChildren(...APPS.map((a) => {
-      const row = el('div'), status = el('p', 'status muted');
-      status.setAttribute('aria-live', 'polite');
-      row.append(el('div', 'small', a.name), addrForm(a, status), status);
-      return row;
+    const box = $('appCards'), wasOpen = [...box.querySelectorAll('details[open]')].map((d) => d.dataset.for);
+    box.replaceChildren(...APPS.map((a) => {
+      const item = el('div', 'item');
+      item.dataset.app = a.id;
+      item.append(window.MyApps.row(a));
+      if (IMPORTS[a.id]) item.append(importer(a));
+      return item;
     }));
-    const box = $('appCards');
-    box.replaceChildren();
-    APPS.forEach((a) => {
-      const card = el('div', 'app-card');
-      card.append(el('h3', null, a.name), el('p', 'muted', a.what));
-      const actions = el('div', 'app-actions');
-      const url = urlFor(a);
-      if (url) {
-        const open = el('a', 'btn solid', 'Open ' + a.name);
-        open.href = url; open.target = '_blank'; open.rel = 'noopener noreferrer';
-        actions.append(open);
+    const addr = window.MyApps.addresses(APPS, () => { render(); renderApps(); });
+    addr.dataset.for = 'addresses';
+    box.append(addr);
+    box.querySelectorAll('details').forEach((d) => { d.open = wasOpen.includes(d.dataset.for); });
+  }
+
+  function importer(a) {
+    const box = el('details'), actions = el('div', 'form-actions'), status = el('p', 'status muted');
+    box.dataset.for = a.id;
+    status.setAttribute('aria-live', 'polite');
+    const count = events.filter((e) => e.src === a.id).length;
+    const last = store.get('imported-' + a.id, null);
+    status.textContent = count ? count + ' item' + (count === 1 ? '' : 's') + ' on the calendar' + (last ? ', imported ' + new Date(last).toLocaleDateString() : '') + '.' : '';
+    const input = el('input', 'visually-hidden');
+    input.type = 'file';
+    input.setAttribute('aria-label', 'File from ' + a.name);
+    input.accept = a.id === 'my-life' ? 'application/json,.json' : 'text/calendar,.ics';
+    input.addEventListener('change', async () => {
+      const f = input.files && input.files[0];
+      input.value = '';
+      if (!f) return;
+      try {
+        if (f.size > 5 * 1024 * 1024) throw new Error('That file is too big (over 5 MB).');
+        const text = await f.text();
+        const list = a.id === 'my-life' ? fromMyLife(JSON.parse(text)) : fromIcs(text, a.id);
+        replaceFrom(a.id, list);
+        store.set('imported-' + a.id, Date.now());
+        window.health?.report('import', { src: a.id, count: list.length });
+        renderApps();
+      } catch (err) {
+        status.textContent = 'Could not import: ' + (err && err.message ? err.message : 'unknown problem');
       }
-      const status = el('p', 'status muted');
-      status.setAttribute('aria-live', 'polite');
-      if (a.kind) {
-        const count = events.filter((e) => e.src === a.id).length;
-        const last = store.get('imported-' + a.id, null);
-        status.textContent = count ? count + ' item' + (count === 1 ? '' : 's') + ' on the calendar' + (last ? ', imported ' + new Date(last).toLocaleDateString() : '') + '.' : '';
-        const input = el('input', 'visually-hidden');
-        input.type = 'file';
-        input.accept = a.kind === 'mylife' ? 'application/json,.json' : 'text/calendar,.ics';
-        input.addEventListener('change', async () => {
-          const f = input.files && input.files[0];
-          input.value = '';
-          if (!f) return;
-          try {
-            if (f.size > 5 * 1024 * 1024) throw new Error('That file is too big (over 5 MB).');
-            const text = await f.text();
-            const list = a.kind === 'mylife' ? fromMyLife(JSON.parse(text)) : fromIcs(text, a.id);
-            replaceFrom(a.id, list);
-            store.set('imported-' + a.id, Date.now());
-            window.health?.report('import', { src: a.id, count: list.length });
-            renderApps();
-          } catch (err) {
-            status.textContent = 'Could not import: ' + (err && err.message ? err.message : 'unknown problem');
-          }
-        });
-        const imp = el('button', 'btn', 'Import');
-        imp.type = 'button';
-        imp.addEventListener('click', () => input.click());
-        actions.append(imp, input);
-        if (count) {
-          const rm = el('button', 'btn', 'Remove from calendar');
-          rm.type = 'button';
-          rm.addEventListener('click', () => { replaceFrom(a.id, []); store.set('imported-' + a.id, null); renderApps(); });
-          actions.append(rm);
-        }
-        card.append(actions, el('p', 'small', a.how));
-      } else {
-        card.append(actions);
-      }
-      card.append(addrForm(a, status), status);
-      box.append(card);
     });
-    const help = el('div', 'app-card');
-    help.append(el('h3', null, 'Add-to-calendar link'),
-      el('p', 'muted', 'Any of your apps can send something here by opening this address. You confirm before it is added:'),
-      el('p', 'small', location.origin + location.pathname + '#add?title=Late%20shift&date=2026-12-20&time=14:00&end=22:00&from=roster'),
-      el('p', 'muted small', 'from = roster, projects or my-life. time, end and notes are optional.'));
-    box.append(help);
+    const imp = el('button', 'btn', 'Import');
+    imp.type = 'button';
+    imp.addEventListener('click', () => input.click());
+    actions.append(imp, input);
+    if (count) {
+      const rm = el('button', 'btn', 'Remove from calendar');
+      rm.type = 'button';
+      rm.addEventListener('click', () => { replaceFrom(a.id, []); store.set('imported-' + a.id, null); renderApps(); });
+      actions.append(rm);
+    }
+    box.append(el('summary', null, 'Bring in a file'), el('p', 'small', IMPORTS[a.id] + ' Importing again replaces the old copy.'), actions, status);
+    return box;
   }
 
   // Keep in step when another tab changes the calendar.
@@ -645,7 +605,6 @@
   stateSel.addEventListener('change', () => { Pay.setState(stateSel.value); syncHolidays(); render(); });
 
   syncHolidays();
-  renderLinks();
   renderApps();
   render();
   window.cal = { receive };
