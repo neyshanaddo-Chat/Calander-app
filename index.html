@@ -61,7 +61,7 @@
         <p class="muted" id="noEvents" hidden>Nothing on this day.</p>
         <div class="day-cycle" id="dayCycle" hidden></div>
       </section>
-      <section class="card" id="cycle" aria-label="100-day cycle"></section>
+      <section class="card" id="cycle" aria-label="100-day project"></section>
     </main>
 
     <section class="screen" id="screen-holidays">
@@ -99,8 +99,8 @@
         </div>
         <p class="muted small">They show as holiday pay days here and in Mini Me. Check with your work which ones pay extra.</p>
         <div class="setting-row">
-          <span class="setting-label">100-day cycle</span>
-          <button type="button" class="btn" id="cycleSetting">Change</button>
+          <span class="setting-label">100-day project</span>
+          <span id="cycleSetting"></span>
         </div>
       </section>
       <section class="card">
@@ -156,15 +156,6 @@
       <p class="error" id="fError" role="alert"></p>
       <button type="submit" class="btn solid wide">Save</button>
       <button type="button" class="btn wide" id="fDelete">Delete</button>
-    </form>
-  </dialog>
-  <dialog class="sheet" id="cycleDlg" aria-labelledby="cycleHead">
-    <div class="sheet-head"><h2 id="cycleHead">100-day cycle</h2><button type="button" class="btn" id="cCancel">Close</button></div>
-    <form class="form" id="cycleForm">
-      <label>Cycle name <input id="cTitle" required maxlength="80" autocomplete="off"></label>
-      <label>Day 1 <input id="cStart" type="date" required></label>
-      <button type="submit" class="btn solid wide">Save</button>
-      <button type="button" class="btn wide" id="cStop">Stop cycle</button>
     </form>
   </dialog>
   <div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button type="button" class="btn" id="toastUndo">Undo</button></div>
@@ -227,7 +218,7 @@
   <script>
     // ---- Auto-update: when a new version is published, the app reloads itself quietly ----
     // APP_VERSION must match version.json — bump both on every change.
-    const APP_VERSION = '3';
+    const APP_VERSION = '4';
     document.getElementById('aboutVersion').textContent = 'Version ' + APP_VERSION;
     const VERSION_URL = 'version.json';
 

@@ -10,7 +10,6 @@
   const IMPORTS = {
     'my-life': 'In My Life: Settings, then Download backup. Then press Import and pick that file.',
     roster: 'If your work gives you a roster calendar file (.ics), press Import and pick it.',
-    projects: 'If you have a project calendar file (.ics), press Import and pick it.',
   };
 
   // ---- Storage ----
@@ -22,13 +21,17 @@
   // Mini Me reads "events" straight from this device's storage. Keep it a plain list, and keep
   // id, title, date, time, end, notes and src on every item. New fields are fine (`kind` is one).
   // He reads the first 3000 items only, so a longer list is saved newest first.
+  // Project deadlines (ids starting "projects-") belong to Project manager. They are only shown here, so its newest copy is always kept.
+  const isDeadline = (e) => String(e.id).startsWith('projects-');
   const save = () => {
+    const now = store.get('events', []);
+    events = events.filter((e) => !isDeadline(e)).concat(Array.isArray(now) ? now.filter((e) => e && isDeadline(e)) : []);
     if (events.length > 3000) events.sort((a, b) => b.date.localeCompare(a.date));
     if (!store.set('events', events)) toast('Could not save. This device\'s storage may be full.');
   };
-  // 100-day cycle: { title, start: 'YYYY-MM-DD', days: { 'YYYY-MM-DD': true }, src }
+  // 100-day project: { title, start: 'YYYY-MM-DD', days: { 'YYYY-MM-DD': true }, src }
+  // Project manager is in charge of it. This app only shows it, and never writes "cycle".
   let cycle = store.get('cycle', null);
-  const saveCycle = () => store.set('cycle', cycle);
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
   const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
@@ -144,15 +147,16 @@
     $('noEvents').hidden = items.length > 0;
     items.forEach((e) => {
       const li = el('li', isShift(e) ? 'event shift' : 'event');
-      const main = el('button', 'event-main');
-      main.type = 'button';
-      main.setAttribute('aria-label', 'Change ' + e.title + ', ' + timeText(e));
-      main.addEventListener('click', () => openItem(isShift(e) ? 'shift' : 'event', e));
+      const theirs = isDeadline(e), main = theirs ? projectLink('edit-' + e.id.slice(9), '', 'event-main') : el('button', 'event-main');
+      main.setAttribute('aria-label', 'Change ' + e.title + ', ' + timeText(e) + (theirs ? ', in Project manager' : ''));
+      if (theirs) main.style.cssText = 'color: inherit; text-decoration: none'; // style.css is shared, so it stays the same in every app
+      if (!theirs) { main.type = 'button'; main.addEventListener('click', () => openItem(isShift(e) ? 'shift' : 'event', e)); }
       const title = el('div', 'event-title', e.title);
       if (e.src && e.src !== 'calendar') title.append(el('span', 'tag', SRC_NAMES[e.src] || e.src));
       main.append(title);
       main.append(el('div', 'event-meta', timeText(e)));
       if (e.notes) main.append(el('div', 'event-notes', e.notes));
+      if (theirs) { main.append(el('div', 'event-meta', 'Tap to change it in Project manager')); li.append(main); list.append(li); return; }
       const del = el('button', 'event-del', '×');
       del.type = 'button';
       del.setAttribute('aria-label', 'Remove ' + e.title);
@@ -187,6 +191,14 @@
   // Shifts are added in the Rostering app. It saves them into this app's "events" list, so they show here straight away.
   const addShiftUrl = (date) => window.MyApps.url(window.MyApps.byId('roster')).split('#')[0] + '#add?date=' + date;
 
+  // Anything about a project is changed in Project manager. part: the exact place to open there.
+  function projectLink(part, text, cls) {
+    const a = el('a', cls, text);
+    a.href = window.MyApps.url(window.MyApps.byId('projects')).split('#')[0] + '#' + part;
+    a.target = '_blank'; a.rel = 'noopener noreferrer';
+    return a;
+  }
+
   // Holidays are information only here. Asking for a shift or taking one off is in the Rostering app.
   function renderPay() {
     const t = today(), list = $('holidayList');
@@ -209,13 +221,8 @@
     const cd = cycleDay(selected);
     box.hidden = !cd;
     if (!cd) return;
-    box.append(el('span', null, 'Day ' + cd + ' of your 100-day cycle' + (cycle.days[selected] ? ' ✓' : '')));
-    if (selected <= today()) {
-      const b = el('button', 'btn', cycle.days[selected] ? 'Undo' : 'Mark done');
-      b.type = 'button';
-      b.addEventListener('click', () => toggleCycleDay(selected));
-      box.append(b);
-    }
+    box.append(el('span', null, 'Day ' + cd + ' of your 100-day project' + (cycle.days[selected] ? ' ✓' : '')));
+    if (selected <= today()) box.append(projectLink('day-' + selected, cycle.days[selected] ? 'Change' : 'Tick this day', 'btn'));
   }
 
   function renderCycle() {
@@ -237,10 +244,7 @@
     box.replaceChildren();
     if (!cycle) {
       box.append(el('h2', null, '100 days'), el('p', 'muted', 'One step every day, marked on the calendar.'));
-      const start = el('button', 'btn', 'Start a 100-day cycle');
-      start.type = 'button';
-      start.addEventListener('click', openCycleForm);
-      box.append(start);
+      box.append(projectLink('edit-hundred', 'Set it up in Project manager', 'btn'));
       return;
     }
     const s = cycleStats();
@@ -257,53 +261,12 @@
     box.append(head);
     const acts = el('div', 'form-actions');
     if (s.day >= 1 && s.day <= 100) {
-      const mark = el('button', s.todayDone ? 'btn' : 'btn solid', s.todayDone ? 'Today done ✓' : 'Mark today done');
-      mark.type = 'button';
-      mark.addEventListener('click', () => toggleCycleDay(today()));
-      acts.append(mark);
+      acts.append(projectLink('day-' + today(), s.todayDone ? 'Today done ✓' : 'Tick today', s.todayDone ? 'btn' : 'btn solid'));
     }
-    if (full) {
-      const change = el('button', 'btn', 'Change');
-      change.type = 'button';
-      change.addEventListener('click', openCycleForm);
-      acts.append(change);
-    }
+    if (full) acts.append(projectLink('edit-hundred', 'Change', 'btn'));
     if (acts.childNodes.length) box.append(acts);
-    if (full && cycle.src === 'my-life') box.append(el('p', 'small muted', 'From My Life. Days you tick here stay on this calendar, so tick them in My Life too.'));
+    if (full) box.append(el('p', 'small muted', 'Ticks and changes are made in Project manager, then show here by themselves.'));
   }
-
-  function toggleCycleDay(d) {
-    if (!cycleDay(d) || d > today()) return;
-    if (cycle.days[d]) delete cycle.days[d]; else cycle.days[d] = true;
-    saveCycle();
-    window.health?.report('cycle-day', { done: !!cycle.days[d] });
-    render();
-  }
-
-  const cycleForm = $('cycleForm'), cycleDlg = $('cycleDlg');
-  function openCycleForm() {
-    $('cTitle').value = cycle ? cycle.title : '100-Day AI Skills Project';
-    $('cStart').value = cycle ? cycle.start : today();
-    $('cStop').hidden = !cycle;
-    cycleDlg.showModal();
-  }
-  $('cCancel').addEventListener('click', () => cycleDlg.close());
-  $('cycleSetting').addEventListener('click', openCycleForm); // the same setting, from Settings
-  $('cStop').addEventListener('click', () => {
-    cycle = null; saveCycle(); cycleDlg.close();
-    window.health?.report('cycle-stopped');
-    render();
-  });
-  cycleForm.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const title = $('cTitle').value.trim(), start = $('cStart').value;
-    if (!title || !isDate(start)) return;
-    const keep = cycle && cycle.start === start ? cycle.days : {};
-    cycle = { title: clip(title, 80), start, days: keep, src: cycle && cycle.start === start ? cycle.src : 'calendar' };
-    saveCycle(); cycleDlg.close();
-    window.health?.report('cycle-started');
-    render();
-  });
 
   function render() { renderCycle(); renderMonth(); renderDay(); renderDayCycle(); renderPay(); }
 
@@ -437,14 +400,7 @@
       out.push({ id: newId(), title: clip(e.title, 120), date: e.all_day ? String(e.starts_at).slice(0, 10) : iso(s),
         time: e.all_day ? '' : hm(s), end: !e.all_day && en && !isNaN(en) ? hm(en) : '', notes: clip(e.location, 1000), src: 'my-life', kind: 'event' });
     });
-    // The 100-day project becomes the calendar's 100-day cycle (ticked days are merged).
-    const hd = (d.goals || []).find((g) => live(g) && g.kind === 'hundred_day' && isDate(g.start_date));
-    if (hd) {
-      const days = Object.assign({}, cycle && cycle.start === hd.start_date ? cycle.days : {});
-      Object.keys(hd.days || {}).forEach((k) => { if (isDate(k) && hd.days[k] && hd.days[k].done) days[k] = true; });
-      cycle = { title: clip(hd.title || '100-day cycle', 80), start: hd.start_date, days, src: 'my-life' };
-      saveCycle();
-    }
+    // The 100-day project is not brought in: Project manager is in charge of that.
     return out;
   }
 
@@ -596,6 +552,8 @@
     events = store.get('events', events);
     syncHolidays(); render(); renderApps();
   });
+
+  $('cycleSetting').append(projectLink('edit-hundred', 'Change in Project manager', 'btn')); // the same setting, from Settings
 
   // ---- State for public holidays (Settings) ----
   const stateSel = $('stateSelect');
