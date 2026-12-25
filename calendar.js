@@ -9,8 +9,8 @@
       what: 'Tasks with a due date, goal target dates and events from My Life (it also holds your to-do list).',
       how: 'In My Life: Settings → Download backup. Then press Import here and pick that file.' },
     { id: 'roster', name: 'Rostering app', url: BASE + 'Rostering-app/', kind: 'ics',
-      what: 'Your shifts.',
-      how: 'Import a roster calendar file (.ics). The Rostering app can link shifts here with the Add-to-calendar link below.' },
+      what: 'Where you add your shifts. They show here by themselves on this device.',
+      how: 'If your work gives you a roster calendar file (.ics), press Import here.' },
     { id: 'projects', name: 'Project manager', url: BASE + 'Project-manager/', kind: 'ics',
       what: 'Project deadlines and milestones.',
       how: 'Import a project calendar file (.ics). The Project manager can link deadlines here with the Add-to-calendar link below.' },
@@ -146,6 +146,7 @@
 
   function renderDay() {
     $('dayLabel').textContent = longDay(selected);
+    $('addShiftBtn').href = addShiftUrl(selected);
     const list = $('eventList');
     list.replaceChildren();
     const items = eventsOn(selected);
@@ -192,30 +193,21 @@
     toast('Deleted ' + clip(gone.title, 40) + '.', () => { events.splice(Math.min(at, events.length), 0, gone); save(); select(gone.date); renderApps(); });
   }
 
-  // One holiday: what it is, whether you're working, and what you can do about it.
-  function fillPay(box, h, heading) {
-    box.replaceChildren();
-    box.hidden = !h;
-    if (!h) return;
-    const s = eventsOn(h.date).find(isShift), plan = Pay.plan(h.date), past = h.date < today();
-    box.append(el('div', 'pay-title', heading));
-    box.append(el('p', null, [h.note, s ? 'Holiday pay day, and you ' + (past ? 'worked ' : 'have a shift ') + timeText(s) + '.'
-      : past ? 'Holiday pay day.' : plan === 'asked' ? 'Holiday pay day. You asked for a shift.' : plan === 'skip' ? 'Holiday pay day. You are taking it off.'
-      : 'Holiday pay day, and you have no shift yet.'].filter(Boolean).join(' ')));
-    if (s || past) return;
-    const acts = el('div', 'form-actions');
-    const btn = (label, cls, fn) => { const b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', fn); acts.append(b); };
-    const set = (p) => () => { Pay.setPlan(h.date, p); render(); };
-    if (plan !== 'skip') btn('Add shift', 'btn solid', () => openItem('shift', null, h.date));
-    if (plan) btn('Change my mind', 'btn', set(''));
-    else { btn('I asked for one', 'btn', set('asked')); btn('Taking it off', 'btn', set('skip')); }
-    box.append(acts);
-  }
+  // Shifts are added in the Rostering app. It saves them into this app's "events" list, so they show here straight away.
+  const addShiftUrl = (date) => urlFor(APPS.find((a) => a.id === 'roster')).split('#')[0] + '#add?date=' + date;
+
+  // Holidays are information only here. Asking for a shift or taking one off is in the Rostering app.
   function renderPay() {
-    const t = today(), h = Pay.next(t, 6).find((x) => x.date !== selected && Pay.plan(x.date) !== 'skip'), n = h && dayDiff(t, h.date);
-    fillPay($('payNext'), h, h && 'Next holiday pay day: ' + h.name + ', ' + (n === 0 ? 'today' : n === 1 ? 'tomorrow' : longDay(h.date)));
+    const t = today(), list = $('holidayList');
+    list.replaceChildren(...Pay.next(t, 4).map((h) => {
+      const li = el('li'), n = dayDiff(t, h.date);
+      li.append(el('span', null, h.name), el('span', null, n === 0 ? 'Today' : n === 1 ? 'Tomorrow'
+        : parseIso(h.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: h.date.slice(0, 4) === t.slice(0, 4) ? undefined : 'numeric' })));
+      return li;
+    }));
     const d = Pay.on(selected);
-    fillPay($('dayHoliday'), d, d && d.name);
+    $('dayHoliday').hidden = !d;
+    $('dayHoliday').textContent = d ? '$ ' + d.name + ', holiday pay day. ' + d.note : '';
   }
 
   function renderDayCycle() {
@@ -245,15 +237,17 @@
       return;
     }
     const s = cycleStats();
-    box.append(el('div', 'cycle-title', cycle.title));
-    box.append(el('div', 'event-meta', s.day < 1 ? 'Starts ' + longDay(cycle.start) + '.'
+    const ring = el('div', 'cycle-ring'), text = el('div');
+    ring.style.setProperty('--done', s.done + '%');
+    ring.setAttribute('role', 'img');
+    ring.setAttribute('aria-label', s.done + '% of the 100 days done');
+    ring.append(el('b', null, s.done + '%'));
+    text.append(el('div', 'cycle-title', cycle.title), el('div', 'event-meta', s.day < 1 ? 'Starts ' + longDay(cycle.start) + '.'
       : s.day > 100 ? 'Finished ' + longDay(s.end) + '. ' + s.done + ' of 100 days done.'
       : 'Day ' + s.day + ' of 100 · ' + s.done + ' done · ' + s.streak + '-day streak · ends ' + longDay(s.end)));
-    const bar = el('div', 'cycle-bar');
-    const fill = el('i');
-    fill.style.width = s.done + '%';
-    bar.append(fill);
-    box.append(bar);
+    const head = el('div', 'cycle-head');
+    head.append(ring, text);
+    box.append(head);
     const acts = el('div', 'form-actions');
     if (s.day >= 1 && s.day <= 100) {
       const mark = el('button', s.todayDone ? 'btn' : 'btn solid', s.todayDone ? 'Today done ✓' : 'Mark today done');
@@ -315,11 +309,10 @@
   $('nextMonth').addEventListener('click', () => { view.setMonth(view.getMonth() + 1); renderMonth(); });
   $('todayBtn').addEventListener('click', () => select(today()));
 
-  // ---- Add or change a shift or an event (one pop-up for both) ----
+  // ---- Add an event, or change an event or a shift (one pop-up for both) ----
   const itemDlg = $('itemDlg'), form = $('eventForm');
   let editing = null;   // the item being changed, or null for a new one
-  let mode = 'event', job = '', filled = '|';
-  const times = () => $('fTime').value + '|' + $('fEnd').value;
+  let mode = 'event', job = '';
   JOBS.map((j) => j.name).concat('Other').forEach((name) => {
     const b = el('button', 'btn', name);
     b.type = 'button'; b.dataset.job = name;
@@ -331,11 +324,6 @@
     $('fJobs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.job === name)));
     $('fTitleRow').hidden = mode === 'shift' && name !== 'Other';
     $('fError').textContent = '';
-    // A new shift starts with the last times used for that job, unless you already typed some.
-    const last = store.get('shift-times', {})[name];
-    if (mode === 'shift' && !editing && last && times() === filled) {
-      $('fTime').value = last[0]; $('fEnd').value = last[1]; filled = times(); hint();
-    }
   }
   function hint() {
     const date = $('fDate').value, time = $('fTime').value, end = $('fEnd').value, h = isDate(date) && Pay.on(date);
@@ -352,20 +340,16 @@
     $('fTitleLabel').textContent = shift ? 'What kind of work?' : 'Title';
     $('fDate').value = it.date || date || selected;
     $('fTime').value = it.time || ''; $('fEnd').value = it.end || ''; $('fNotes').value = it.notes || '';
-    filled = '|';
     const known = JOBS.find((j) => j.name === it.title);
     $('fTitle').value = shift ? (known ? '' : (it.title || '').replace(/\s*\bshift$/i, '')) : it.title || '';
-    $('fTitleRow').hidden = shift && (!item || !!known);
+    $('fTitleRow').hidden = shift && !!known;
     $('fFrom').textContent = item && item.src && item.src !== 'calendar' ? 'From ' + (SRC_NAMES[item.src] || item.src) + '. Importing its file again replaces changes you make here.' : '';
-    pickJob(shift && item ? (known ? known.name : 'Other') : '');
-    if (!shift) $('fTitleRow').hidden = false;
-    else if (!item) $('fTitleRow').hidden = true;
+    pickJob(shift ? (known ? known.name : 'Other') : '');
     $('fDelete').hidden = !item;
     hint();
     itemDlg.showModal();
   }
   $('addBtn').addEventListener('click', () => openItem('event'));
-  $('addShiftBtn').addEventListener('click', () => openItem('shift'));
   $('fCancel').addEventListener('click', () => itemDlg.close());
   $('fDelete').addEventListener('click', () => { const id = editing && editing.id; itemDlg.close(); removeItem(id); });
   form.addEventListener('submit', (ev) => {
@@ -375,7 +359,7 @@
     // Mini Me spots work by the title, so a shift always has the job's name or the word "shift" in it.
     if (shift && job !== 'Other') title = job;
     else if (shift && !/shift/i.test(title)) title = title ? title + ' shift' : 'Shift';
-    const problem = shift && !job ? 'Pick a job first.' : !title ? 'Give it a title.' : !isDate(date) ? 'Pick a date.'
+    const problem = !title ? 'Give it a title.' : !isDate(date) ? 'Pick a date.'
       : shift && !(time && end) ? 'A shift needs a start and an end time.' : end && !time ? 'Add a start time too.'
       : time && time === end ? 'The start and end are the same.' : '';
     $('fError').textContent = problem;
@@ -646,7 +630,12 @@
   // Keep in step when another tab changes the calendar.
   window.addEventListener('storage', (e) => { if (['events', 'cycle', 'holidays.v1'].includes(e.key)) { events = store.get('events', []); cycle = store.get('cycle', null); render(); renderApps(); } });
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncHolidays(); render(); } });
+  // Coming back from another app: read the list again, it may have changed there.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    events = store.get('events', events);
+    syncHolidays(); render(); renderApps();
+  });
 
   // ---- State for public holidays (Settings) ----
   const stateSel = $('stateSelect');

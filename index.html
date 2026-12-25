@@ -141,8 +141,9 @@
     .cycle { padding: 12px 14px; margin-bottom: 14px; border: 2px solid var(--color-accent); border-radius: 12px; }
     .cycle p { margin: 0 0 8px; }
     .cycle-title { font-weight: 700; }
-    .cycle-bar { height: 8px; margin: 8px 0 10px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--color-accent) 15%, var(--color-bg)); }
-    .cycle-bar i { display: block; height: 100%; background: var(--color-accent); }
+    .cycle-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+    .cycle-ring { flex: none; display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: conic-gradient(var(--color-accent) var(--done), color-mix(in srgb, var(--color-accent) 18%, var(--color-bg)) 0); }
+    .cycle-ring b { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: var(--color-bg); font-size: 18px; }
     .day-cycle { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
     .day-cycle[hidden] { display: none; }
     .day-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 20px 0 8px; }
@@ -211,10 +212,13 @@
     .toast[hidden] { display: none; }
 
     /* Holiday pay days */
-    .pay { padding: 12px 14px; margin: 14px 0; border: 2px solid var(--color-accent); border-radius: 12px; }
-    .pay[hidden] { display: none; }
-    .pay p { margin: 4px 0 10px; font-size: 15px; }
-    .pay-title { font-weight: 700; }
+    .pay { padding: 12px 14px; margin: 20px 0 14px; border: 2px solid var(--color-accent); border-radius: 12px; }
+    .pay-title { margin: 0 0 6px; font-size: 16px; font-weight: 700; }
+    .hol-list { list-style: none; margin: 0; padding: 0; }
+    .hol-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 15px; }
+    .hol-list span:last-child { text-align: right; flex: none; }
+    .day-holiday { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+    .day-holiday[hidden] { display: none; }
     .select { font: inherit; font-size: 16px; padding: 8px 10px; max-width: 60%; border: 2px solid var(--color-accent); border-radius: 10px; background: var(--color-bg); color: var(--color-text); }
     .cal-day.holiday::before { content: '$'; position: absolute; top: 2px; left: 5px; font-size: 11px; font-weight: 800; color: var(--color-accent); }
     .cal-day.selected.holiday::before { color: var(--color-bg); }
@@ -262,7 +266,6 @@
             <button type="button" class="btn" id="incomingSkip">Dismiss</button>
           </div>
         </div>
-        <div class="cycle" id="cycle"></div>
         <div class="cal-bar">
           <button type="button" class="btn icon" id="prevMonth" aria-label="Previous month">‹</button>
           <h2 class="cal-month" id="monthLabel"></h2>
@@ -270,19 +273,23 @@
         </div>
         <div class="cal-grid" id="calGrid" role="grid"></div>
         <div class="legend" aria-hidden="true"><span><i class="chip">S</i>Shift</span><span><i class="dot"></i>Event</span><span><b>$</b>Holiday pay</span></div>
-        <div class="pay" id="payNext" hidden></div>
         <div class="day-head">
           <h3 id="dayLabel"></h3>
           <div class="form-actions">
             <button type="button" class="btn" id="todayBtn">Today</button>
             <button type="button" class="btn" id="addBtn">+ Event</button>
-            <button type="button" class="btn solid" id="addShiftBtn">+ Shift</button>
+            <a class="btn solid" id="addShiftBtn" target="_blank" rel="noopener noreferrer">+ Shift</a>
           </div>
         </div>
         <div class="day-cycle" id="dayCycle" hidden></div>
-        <div class="pay" id="dayHoliday" hidden></div>
+        <p class="day-holiday" id="dayHoliday" hidden></p>
         <ul class="event-list" id="eventList"></ul>
         <p class="muted" id="noEvents" hidden>Nothing on this day.</p>
+        <section class="pay" aria-labelledby="holHead">
+          <h3 class="pay-title" id="holHead">Upcoming holidays</h3>
+          <ul class="hol-list" id="holidayList"></ul>
+        </section>
+        <div class="cycle" id="cycle"></div>
       </div>
     </main>
 
@@ -498,7 +505,7 @@
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js');
-      let reloaded = false;
+      let reloaded = !navigator.serviceWorker.controller; // first visit: nothing old to replace, and a reload would close an open form
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (!reloaded) { reloaded = true; location.reload(); }
       });
