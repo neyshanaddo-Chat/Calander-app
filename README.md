@@ -11,12 +11,13 @@ An installable calendar (PWA) built on the ai-tos app starter: restyled to match
 - **Settings > Your apps** (`apps.js`) lists the connected apps with Download or Open, like Mini Me's: Rostering app, Mini Me, My Life, Tick Clock, Project manager and Switch board.
 - **Import** brings other apps' dates onto the calendar, tagged with the app's name. Importing again replaces that app's old copy.
   - **My Life:** its backup file (Settings → Download backup). Open tasks with a due date, active goals' target dates and any events.
-  - **Rostering app / Project manager:** a `.ics` calendar file.
+  - **Rostering app:** a `.ics` calendar file.
 - **Settings > This app** (`download.js`) puts the app on the home screen. `#download` and `#beta` open it.
 - **Add-to-calendar link:** any app can open
   `…/Calander-app/#add?title=Late%20shift&date=2026-12-20&time=14:00&end=22:00&from=roster`
   (`from` = `roster`, `projects` or `my-life`; `time`, `end`, `notes` optional). The calendar asks before adding it.
-- **100-day cycle:** start one on the 100 days page (or import My Life, whose 100-Day AI Skills Project becomes the cycle). Shows day N of 100, days done, streak, a percentage ring and marks every cycle day on the calendar. Tick days from the calendar page, the 100 days page or the selected day.
+- **100-day project:** shown here, changed in [Project manager](https://github.com/neyshanaddo-Chat/Project-manager), which is in charge of it. This app only reads `cycle`: day N of 100, days done, streak, a percentage ring and a mark on every day. Its buttons open the exact day or form in Project manager.
+- **Project deadlines** (`events` items whose id starts with `projects-`) are the same: tapping one opens that project in Project manager. They can't be changed or deleted here.
 - **Download .ics** exports everything for Google Calendar, Apple Calendar or Outlook.
 
 All data stays on the device (localStorage). Nothing is sent anywhere except the anonymous health reports (off until `HEALTH_URL` is set in `health.js`).
